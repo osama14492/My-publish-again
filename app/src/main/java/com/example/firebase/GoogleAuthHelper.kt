@@ -3,12 +3,17 @@ package com.example.firebase
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import java.security.MessageDigest
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -30,6 +35,50 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+@Suppress("DEPRECATION")
+private fun getAppSigningSha1(context: Context): String? = try {
+    val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_SIGNING_CERTIFICATES
+        )
+    } else {
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_SIGNATURES
+        )
+    }
+    val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        pkgInfo.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+    } else {
+        pkgInfo.signatures?.firstOrNull()?.toByteArray()
+    }
+    certBytes?.let { bytes ->
+        MessageDigest.getInstance("SHA-1")
+            .digest(bytes)
+            .joinToString(":") { "%02X".format(it) }
+    }
+} catch (_: Exception) {
+    null
+}
+
+private fun formatAuthError(context: Context, e: Exception): String {
+    val raw = e.message.orEmpty()
+    val sha1 = getAppSigningSha1(context)
+    val shaNote = if (!sha1.isNullOrBlank()) "\nبصمة التطبيق (SHA-1):\n$sha1" else ""
+    val lower = raw.lowercase()
+    return when {
+        "28444" in lower || "developer console" in lower || "developer_error" in lower || "sha" in lower || "misconfig" in lower ->
+            "فشل التحقق من توقيع التطبيق مع Google/Firebase (خطأ SHA-1). تأكد من مطابقة بصمة التوقيع في Firebase.$shaNote"
+        e is NoCredentialException ->
+            "لم يتم العثور على حساب Google متوافق أو إعدادات التوقيع غير مطابقة في Firebase.$shaNote"
+        raw.isNotBlank() ->
+            "فشل تسجيل الدخول (${e.javaClass.simpleName}): $raw$shaNote"
+        else ->
+            "فشل تسجيل الدخول عبر Google (${e.javaClass.simpleName}).$shaNote"
+    }
 }
 
 /**
@@ -129,13 +178,29 @@ fun onGoogleSignInClicked(
                 onAuthError("نوع بيانات الاعتماد غير متوقع.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val raw = e.message.orEmpty()
+            val lower = raw.lowercase()
+            Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: $raw", e)
+            val isConfigError = "28444" in lower ||
+                "developer" in lower ||
+                "misconfig" in lower ||
+                "reauth" in lower ||
+                "sha" in lower ||
+                "error" in lower ||
+                "failed" in lower
+            if (isConfigError) {
+                onAuthError(formatAuthError(context, e))
+            } else {
+                onAuthCancelled()
+            }
+        } catch (e: GetCredentialException) {
+            Log.e(AUTH_TAG, "Credential Manager error: ${e.type} - ${e.message}", e)
+            onAuthError(formatAuthError(context, e))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "فشل تسجيل الدخول عبر Google.")
+            onAuthError(formatAuthError(context, e))
         }
     }
 }
