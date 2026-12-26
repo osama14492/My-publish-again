@@ -1,0 +1,172 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "User-owned marketing project profile with social URLs, tone, hashtags, GitHub repo URL, and AI-generated brand profile.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Project display name."
+        },
+        "facebookUrl": {
+          "type": "string",
+          "description": "Facebook page URL."
+        },
+        "instagramUrl": {
+          "type": "string",
+          "description": "Instagram profile URL."
+        },
+        "tiktokUrl": {
+          "type": "string",
+          "description": "TikTok profile URL."
+        },
+        "youtubeUrl": {
+          "type": "string",
+          "description": "YouTube channel URL."
+        },
+        "websiteUrl": {
+          "type": "string",
+          "description": "Project website URL."
+        },
+        "tone": {
+          "type": "string",
+          "description": "Desired Arabic marketing tone."
+        },
+        "defaultHashtags": {
+          "type": "string",
+          "description": "Default hashtags appended or woven into posts."
+        },
+        "githubRepoUrl": {
+          "type": "string",
+          "description": "GitHub repository URL (public or private)."
+        },
+        "brandProfile": {
+          "type": "string",
+          "description": "AI-generated marketing brand profile from GitHub README."
+        },
+        "lastSyncedAtMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds of last successful GitHub repo analysis."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on create."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on create and update."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "tone",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ArchivePost": {
+      "title": "ArchivePost",
+      "description": "User-owned generated multi-platform post package archived in Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Associated project document ID or empty string."
+        },
+        "projectName": {
+          "type": "string",
+          "description": "Snapshot of project name at generation time."
+        },
+        "ideaText": {
+          "type": "string",
+          "description": "Original post idea text."
+        },
+        "mediaUriString": {
+          "type": "string",
+          "description": "Device-local content URI string for optional quick re-share."
+        },
+        "mediaName": {
+          "type": "string",
+          "description": "Display filename of attached media."
+        },
+        "mediaMimeType": {
+          "type": "string",
+          "description": "MIME type of attached media."
+        },
+        "mediaSizeBytes": {
+          "type": "integer",
+          "description": "File size in bytes."
+        },
+        "facebookPost": {
+          "type": "string",
+          "description": "Generated Facebook post text."
+        },
+        "instagramPost": {
+          "type": "string",
+          "description": "Generated Instagram caption text."
+        },
+        "tiktokPost": {
+          "type": "string",
+          "description": "Generated TikTok caption text."
+        },
+        "youtubeTitle": {
+          "type": "string",
+          "description": "Generated YouTube video title."
+        },
+        "youtubeDescription": {
+          "type": "string",
+          "description": "Generated YouTube video description."
+        },
+        "modelUsed": {
+          "type": "string",
+          "description": "Gemini model ID that produced the post."
+        },
+        "voiceNoteAttached": {
+          "type": "boolean",
+          "description": "Whether a voice recording was attached during generation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on create."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on create and update."
+        }
+      },
+      "required": [
+        "userId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/Project"
+      },
+      "description": "Per-user marketing projects synced securely across devices."
+    },
+    "/users/{userId}/posts/{postId}": {
+      "schema": {
+        "$ref": "#/entities/ArchivePost"
+      },
+      "description": "Per-user generated multi-platform post archive synced securely across devices."
+    }
+  }
+}

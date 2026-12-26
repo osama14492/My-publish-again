@@ -1,0 +1,6 @@
+{
+  "name": "My Publish Again",
+  "description": "استوديو عربي ذكي لتوليد ونشر محتوى منصات التواصل الاجتماعي بالذكاء الاصطناعي من الفيديو والصور والصوت ومزامنة GitHub.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

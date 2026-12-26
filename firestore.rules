@@ -1,0 +1,137 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function optString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidProject(data, userId) {
+      return data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.tone is string && data.tone.size() >= 1 && data.tone.size() <= 200 &&
+             optString(data, 'facebookUrl', 500) &&
+             optString(data, 'instagramUrl', 500) &&
+             optString(data, 'tiktokUrl', 500) &&
+             optString(data, 'youtubeUrl', 500) &&
+             optString(data, 'websiteUrl', 500) &&
+             optString(data, 'defaultHashtags', 500) &&
+             optString(data, 'githubRepoUrl', 500) &&
+             optString(data, 'brandProfile', 10000) &&
+             (!('lastSyncedAtMs' in data) || (data.lastSyncedAtMs is int && data.lastSyncedAtMs >= 0)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidArchivePost(data, userId) {
+      return data.userId == userId &&
+             optString(data, 'projectId', 128) &&
+             optString(data, 'projectName', 120) &&
+             optString(data, 'ideaText', 5000) &&
+             optString(data, 'mediaUriString', 1000) &&
+             optString(data, 'mediaName', 300) &&
+             optString(data, 'mediaMimeType', 120) &&
+             (!('mediaSizeBytes' in data) || (data.mediaSizeBytes is int && data.mediaSizeBytes >= 0)) &&
+             optString(data, 'facebookPost', 10000) &&
+             optString(data, 'instagramPost', 10000) &&
+             optString(data, 'tiktokPost', 10000) &&
+             optString(data, 'youtubeTitle', 200) &&
+             optString(data, 'youtubeDescription', 15000) &&
+             optString(data, 'modelUsed', 100) &&
+             (!('voiceNoteAttached' in data) || data.voiceNoteAttached is bool) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(projectId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'tone', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'facebookUrl', 'instagramUrl', 'tiktokUrl',
+                         'youtubeUrl', 'websiteUrl', 'tone', 'defaultHashtags',
+                         'githubRepoUrl', 'brandProfile', 'lastSyncedAtMs',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProject(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidProject(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'facebookUrl', 'instagramUrl', 'tiktokUrl',
+                         'youtubeUrl', 'websiteUrl', 'tone', 'defaultHashtags',
+                         'githubRepoUrl', 'brandProfile', 'lastSyncedAtMs', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(projectId);
+    }
+
+    match /users/{userId}/posts/{postId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(postId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(postId) &&
+                       incoming().keys().hasAll(['userId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'projectId', 'projectName', 'ideaText',
+                         'mediaUriString', 'mediaName', 'mediaMimeType', 'mediaSizeBytes',
+                         'facebookPost', 'instagramPost', 'tiktokPost',
+                         'youtubeTitle', 'youtubeDescription', 'modelUsed',
+                         'voiceNoteAttached', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidArchivePost(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(postId) &&
+                       isValidArchivePost(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'projectId', 'projectName', 'ideaText',
+                         'mediaUriString', 'mediaName', 'mediaMimeType', 'mediaSizeBytes',
+                         'facebookPost', 'instagramPost', 'tiktokPost',
+                         'youtubeTitle', 'youtubeDescription', 'modelUsed',
+                         'voiceNoteAttached', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(postId);
+    }
+  }
+}
