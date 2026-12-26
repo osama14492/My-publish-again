@@ -10,6 +10,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import com.example.data.model.MediaSelection
 import kotlinx.coroutines.Dispatchers
@@ -35,26 +36,122 @@ object NativeBridge {
         }
     }
 
+    private fun isConcreteMimeType(mime: String?): Boolean {
+        val cleaned = mime?.trim()?.lowercase(Locale.US).orEmpty()
+        return cleaned.isNotEmpty() &&
+            cleaned != "*/*" &&
+            cleaned != "application/octet-stream" &&
+            !cleaned.endsWith("/*")
+    }
+
+    private fun resolveMimeType(
+        context: Context,
+        uri: Uri?,
+        hintMime: String?,
+        displayName: String? = null
+    ): String {
+        if (isConcreteMimeType(hintMime)) return hintMime.orEmpty().trim()
+        if (uri != null) {
+            val fromResolver = try {
+                context.contentResolver.getType(uri)
+            } catch (_: Exception) {
+                null
+            }
+            if (!fromResolver.isNullOrBlank() && isConcreteMimeType(fromResolver)) {
+                return fromResolver.trim()
+            }
+        }
+
+        val candidates = listOfNotNull(displayName, uri?.lastPathSegment)
+        for (name in candidates) {
+            val ext = name.substringAfterLast('.', missingDelimiterValue = "")
+                .trim()
+                .lowercase(Locale.US)
+            if (ext.isNotEmpty()) {
+                val fromMap = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                if (!fromMap.isNullOrBlank() && isConcreteMimeType(fromMap)) return fromMap
+                when (ext) {
+                    "mp4", "m4v" -> return "video/mp4"
+                    "mov" -> return "video/quicktime"
+                    "mkv" -> return "video/x-matroska"
+                    "webm" -> return "video/webm"
+                    "3gp" -> return "video/3gpp"
+                    "jpg", "jpeg" -> return "image/jpeg"
+                    "png" -> return "image/png"
+                    "webp" -> return "image/webp"
+                }
+            }
+        }
+
+        if (uri != null) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                val hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)
+                val detected = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                if (!detected.isNullOrBlank() && isConcreteMimeType(detected)) return detected
+                if (hasVideo == "yes") return "video/mp4"
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    retriever.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        return hintMime?.takeIf { it.isNotBlank() && it != "application/octet-stream" } ?: "video/*"
+    }
+
     fun shareMedia(
         context: Context,
         text: String,
         mediaUriString: String?,
-        mimeType: String?
+        mimeType: String?,
+        mediaName: String? = null
     ) {
         copyText(context, text, showToast = false)
-        Toast.makeText(
-            context,
-            "تم نسخ النص! جاري فتح المشاركة — الصق النص داخل التطبيق",
-            Toast.LENGTH_LONG
-        ).show()
 
         try {
             val mediaUri = mediaUriString?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            if (mediaUri != null) {
+                val canRead = try {
+                    context.contentResolver.openAssetFileDescriptor(mediaUri, "r")?.use { true } ?: false
+                } catch (_: SecurityException) {
+                    false
+                } catch (_: Exception) {
+                    // Some providers disallow openAssetFileDescriptor; proceed and let chooser attempt it.
+                    true
+                }
+                if (!canRead) {
+                    Toast.makeText(
+                        context,
+                        "تم نسخ النص! انتهت صلاحية الوصول للفيديو — أعد اختياره من تبويب الإنشاء للمشاركة",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
+            }
+
+            Toast.makeText(
+                context,
+                "تم نسخ النص! جاري فتح المشاركة — الصق النص داخل التطبيق",
+                Toast.LENGTH_LONG
+            ).show()
+
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                putExtra(Intent.EXTRA_TEXT, text)
+                if (text.isNotBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
                 if (mediaUri != null) {
-                    type = mimeType?.takeIf { it.isNotBlank() } ?: "*/*"
+                    val resolvedMime = resolveMimeType(context, mediaUri, mimeType, mediaName)
+                    val label = mediaName?.takeIf { it.isNotBlank() }
+                        ?: if (resolvedMime.startsWith("image/")) "image.jpg" else "video.mp4"
+                    type = resolvedMime
                     putExtra(Intent.EXTRA_STREAM, mediaUri)
+                    // Critical on Android 10–16 (especially Samsung IntentResolver) so the
+                    // share sheet previews the media properly and grants read permission to targets.
+                    clipData = ClipData.newRawUri(label, mediaUri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 } else {
                     type = "text/plain"
@@ -62,6 +159,9 @@ object NativeBridge {
             }
             val chooser = Intent.createChooser(sendIntent, "مشاركة المنشور").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (mediaUri != null) {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
             context.startActivity(chooser)
         } catch (e: Exception) {
@@ -114,7 +214,11 @@ object NativeBridge {
             val resolver = context.contentResolver
             var displayName = "media_file"
             var sizeBytes = 0L
-            val mimeType = resolver.getType(uri) ?: "application/octet-stream"
+            val rawMime = try {
+                resolver.getType(uri)
+            } catch (_: Exception) {
+                null
+            }
 
             try {
                 resolver.query(
@@ -139,6 +243,7 @@ object NativeBridge {
                 Log.w(TAG, "Failed querying media columns", e)
             }
 
+            val mimeType = resolveMimeType(context, uri, rawMime, displayName)
             var durationMs = 0L
             if (mimeType.startsWith("video/", ignoreCase = true)) {
                 val retriever = MediaMetadataRetriever()
@@ -282,17 +387,20 @@ object NativeBridge {
         }
     }
 
+    fun ltrIsolate(text: String): String = "\u2066$text\u2069"
+
     fun formatFileSize(bytes: Long): String {
         if (bytes <= 0L) return "غير معروف"
         val kb = bytes / 1024.0
         val mb = kb / 1024.0
         val gb = mb / 1024.0
-        return when {
+        val raw = when {
             gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
             mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
             kb >= 1.0 -> String.format(Locale.US, "%.0f KB", kb)
             else -> "$bytes B"
         }
+        return ltrIsolate(raw)
     }
 
     fun formatDuration(durationMs: Long): String {

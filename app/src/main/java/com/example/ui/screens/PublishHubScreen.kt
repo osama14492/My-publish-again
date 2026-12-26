@@ -209,7 +209,7 @@ fun PublishHubScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = post.mediaName,
+                                    text = NativeBridge.ltrIsolate(post.mediaName),
                                     style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -475,7 +475,8 @@ fun PublishHubScreen(
                             context = context,
                             text = currentShareText,
                             mediaUriString = post.mediaUriString,
-                            mimeType = post.mediaMimeType
+                            mimeType = post.mediaMimeType,
+                            mediaName = post.mediaName
                         )
                     },
                     testTag = "copy_and_share_button"

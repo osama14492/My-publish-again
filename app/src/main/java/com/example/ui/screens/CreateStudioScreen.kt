@@ -462,7 +462,7 @@ fun CreateStudioScreen(
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = currentMedia.name,
+                                            text = NativeBridge.ltrIsolate(currentMedia.name),
                                             style = MaterialTheme.typography.titleSmall,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
