@@ -28,12 +28,14 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Upload
@@ -71,9 +73,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.data.model.AiModelOption
 import com.example.data.model.PostArchiveEntity
 import com.example.firebase.AppCheckRuntimeState
+import com.example.firebase.disableManualDebugToken
+import com.example.firebase.enableManualDebugToken
+import com.example.firebase.getManualAppCheckConfig
+import com.example.firebase.restartAppProcess
 import com.example.firebase.signOutUser
 import com.example.services.NativeBridge
 import com.example.ui.StudioViewModel
@@ -377,6 +384,10 @@ fun ArchiveSettingsScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("فحص وتحديث App Check", color = CyanSpark)
                             }
+                        }
+                        if (BuildConfig.DEBUG) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            ManualAppCheckDebugSection()
                         }
                     }
                 }
@@ -756,6 +767,192 @@ private fun GitHubTokenCard(
                 ) {
                     Text("مسح", color = MaterialTheme.colorScheme.error)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManualAppCheckDebugSection() {
+    val context = LocalContext.current
+    val initialConfig = remember(context) { getManualAppCheckConfig(context) }
+    var manualEnabled by remember { mutableStateOf(initialConfig.first) }
+    var tokenInput by remember { mutableStateOf(initialConfig.second) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var feedbackIsError by remember { mutableStateOf(false) }
+    var needsRestart by remember { mutableStateOf(false) }
+
+    val consoleUrl = "https://console.firebase.google.com/project/gen-lang-client-0347889252/appcheck/apps"
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "حل دائم لـ APK المثبّت خارج Google Play (Debug Token)",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "إذا ظهر 403 App attestation failed من reCAPTCHA Enterprise: فعّل الوضع، انسخ التوكن، وأضفه مرة واحدة في Firebase Console ← App Check ← Apps ← Manage debug tokens ثم أعد تشغيل التطبيق.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = tokenInput,
+                onValueChange = {
+                    tokenInput = it
+                    feedback = null
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("manual_debug_token_input"),
+                singleLine = true,
+                placeholder = { Text("اتركه فارغًا لتوليد UUID تلقائيًا") },
+                textStyle = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily
+                ),
+                trailingIcon = {
+                    if (tokenInput.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                NativeBridge.copyText(
+                                    context = context,
+                                    text = tokenInput.trim(),
+                                    showToast = false
+                                )
+                                feedbackIsError = false
+                                feedback = "تم نسخ Debug Token ✓"
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "نسخ التوكن"
+                            )
+                        }
+                    }
+                },
+                shape = MaterialTheme.shapes.medium
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        enableManualDebugToken(context, tokenInput.ifBlank { null })
+                            .onSuccess { finalToken ->
+                                tokenInput = finalToken
+                                manualEnabled = true
+                                needsRestart = !AppCheckRuntimeState.isManualDebugActive
+                                feedbackIsError = false
+                                feedback = "تم تفعيل Debug Token ✓ انسخه وأضفه في Firebase Console ثم أعد التشغيل."
+                            }
+                            .onFailure { err ->
+                                feedbackIsError = true
+                                feedback = err.localizedMessage ?: "تعذر حفظ التوكن"
+                            }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("enable_debug_token_button")
+                ) {
+                    Text(if (manualEnabled) "حفظ وتحديث التوكن" else "تفعيل Debug Token")
+                }
+                if (manualEnabled) {
+                    OutlinedButton(
+                        onClick = {
+                            disableManualDebugToken(context)
+                            manualEnabled = false
+                            needsRestart = AppCheckRuntimeState.isManualDebugActive
+                            feedbackIsError = false
+                            feedback = "تم الرجوع إلى reCAPTCHA Enterprise. أعد تشغيل التطبيق."
+                        },
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("إيقاف", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+
+            if (tokenInput.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            NativeBridge.copyText(
+                                context = context,
+                                text = tokenInput.trim(),
+                                showToast = false
+                            )
+                            feedbackIsError = false
+                            feedback = "تم نسخ Debug Token ✓"
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("نسخ")
+                    }
+                    OutlinedButton(
+                        onClick = { NativeBridge.openUrl(context, consoleUrl) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInBrowser,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Firebase Console")
+                    }
+                }
+            }
+
+            if (needsRestart) {
+                Button(
+                    onClick = { restartAppProcess(context) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("restart_app_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("إعادة تشغيل التطبيق لتطبيق الوضع")
+                }
+            }
+
+            if (!feedback.isNullOrBlank()) {
+                Text(
+                    text = feedback.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (feedbackIsError) MaterialTheme.colorScheme.error else EmeraldSuccess
+                )
             }
         }
     }

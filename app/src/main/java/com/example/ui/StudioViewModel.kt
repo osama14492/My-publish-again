@@ -646,13 +646,13 @@ class StudioViewModel(
                 val res = forceRefreshAppCheckToken()
                 res.onSuccess {
                     val provider = AppCheckRuntimeState.activeProviderLabel
-                    val msg = "App Check يعمل بنجاح ($provider) ✓"
+                    val msg = "App Check يعمل بنجاح (${NativeBridge.ltrIsolate(provider)}) ✓"
                     _appCheckStatusMessage.value = msg
                     emitToast(msg)
                 }.onFailure { err ->
                     val provider = AppCheckRuntimeState.activeProviderLabel
                     val detail = err.localizedMessage?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
-                    val msg = "فشل تحديث App Check ($provider): $detail"
+                    val msg = "فشل تحديث App Check (${NativeBridge.ltrIsolate(provider)}): ${NativeBridge.ltrIsolate(detail)}"
                     _appCheckStatusMessage.value = msg
                     emitToast(msg, isError = true)
                 }

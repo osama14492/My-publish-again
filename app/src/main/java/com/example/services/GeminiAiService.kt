@@ -122,7 +122,7 @@ class GeminiAiService {
             ?: original.localizedMessage.orEmpty()
         val provider = AppCheckRuntimeState.activeProviderLabel
         return IllegalStateException(
-            "تعذر التحقق من رمز App Check ($provider). تأكد من ضبط التاريخ/الوقت تلقائيًا واتصال الإنترنت أو اضغط (فحص وتحديث App Check) من الإعدادات.\nالتفاصيل: $detail",
+            "تعذر التحقق من رمز App Check (${NativeBridge.ltrIsolate(provider)}). فعّل وضع Debug Token من الإعدادات أو تحقق من إعداد reCAPTCHA.\nالتفاصيل: ${NativeBridge.ltrIsolate(detail)}",
             original
         )
     }
