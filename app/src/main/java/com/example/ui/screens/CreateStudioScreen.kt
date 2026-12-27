@@ -210,7 +210,7 @@ fun CreateStudioScreen(
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = activeModel.modelId,
+                                        text = NativeBridge.ltrIsolate(activeModel.modelId),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily
                                         ),
@@ -481,7 +481,7 @@ fun CreateStudioScreen(
                                             )
                                             if (currentMedia.durationMs > 0L) {
                                                 Text(
-                                                    text = "• ${NativeBridge.formatDuration(currentMedia.durationMs)}",
+                                                    text = "• ${NativeBridge.ltrIsolate(NativeBridge.formatDuration(currentMedia.durationMs))}",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = JetBrainsMonoFontFamily
                                                     ),
@@ -644,7 +644,7 @@ fun CreateStudioScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "تسجيل صوتي (${NativeBridge.formatDuration(savedVoice.durationMs)})",
+                                    text = "تسجيل صوتي (${NativeBridge.ltrIsolate(NativeBridge.formatDuration(savedVoice.durationMs))})",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f)

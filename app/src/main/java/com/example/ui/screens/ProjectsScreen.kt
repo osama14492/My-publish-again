@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -56,10 +59,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ProjectEntity
+import com.example.services.NativeBridge
 import com.example.ui.StudioViewModel
 import com.example.ui.components.StudioCard
 import com.example.ui.components.StudioEmptyState
@@ -307,7 +312,7 @@ private fun ProjectItemCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = parsedRepo,
+                            text = NativeBridge.ltrIsolate(parsedRepo),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily
                             ),
@@ -351,7 +356,7 @@ private fun ProjectItemCard(
                                 if (project.lastSyncedAtMs > 0L) {
                                     val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US) }
                                     Text(
-                                        text = "آخر تحليل: ${fmt.format(Date(project.lastSyncedAtMs))}",
+                                        text = "آخر تحليل: ${NativeBridge.ltrIsolate(fmt.format(Date(project.lastSyncedAtMs)))}",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily
                                         ),
@@ -468,6 +473,8 @@ private fun ProjectEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -506,11 +513,12 @@ private fun ProjectEditorSheet(
                 label = { Text("رابط مستودع GitHub (عام أو خاص)") },
                 placeholder = { Text("https://github.com/owner/repo") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 supportingText = {
                     if (githubUrl.isNotBlank()) {
                         Text(
                             text = if (parsedRepo != null) {
-                                "المستودع المستخرج: $parsedRepo"
+                                "المستودع المستخرج: ${NativeBridge.ltrIsolate(parsedRepo)}"
                             } else {
                                 "صيغة الرابط غير صالحة"
                             },
@@ -527,6 +535,7 @@ private fun ProjectEditorSheet(
                 onValueChange = { websiteUrl = it },
                 label = { Text("رابط الموقع الإلكتروني") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -534,6 +543,7 @@ private fun ProjectEditorSheet(
                 onValueChange = { facebookUrl = it },
                 label = { Text("رابط صفحة Facebook") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -541,6 +551,7 @@ private fun ProjectEditorSheet(
                 onValueChange = { instagramUrl = it },
                 label = { Text("رابط حساب Instagram") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -548,6 +559,7 @@ private fun ProjectEditorSheet(
                 onValueChange = { tiktokUrl = it },
                 label = { Text("رابط حساب TikTok") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -555,6 +567,7 @@ private fun ProjectEditorSheet(
                 onValueChange = { youtubeUrl = it },
                 label = { Text("رابط قناة YouTube") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth()
             )
 

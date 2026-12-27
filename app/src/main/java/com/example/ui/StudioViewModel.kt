@@ -20,9 +20,13 @@ import com.example.services.GeminiAiService
 import com.example.services.GitHubService
 import com.example.services.NativeBridge
 import com.example.services.VoiceRecorderManager
+import com.example.firebase.AppCheckRuntimeState
+import com.example.firebase.forceRefreshAppCheckToken
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -134,6 +138,15 @@ class StudioViewModel(
     // Projects state
     private val _syncingProjectId = MutableStateFlow<String?>(null)
     val syncingProjectId: StateFlow<String?> = _syncingProjectId.asStateFlow()
+
+    // Diagnostics state
+    private val _isCheckingAppCheck = MutableStateFlow(false)
+    val isCheckingAppCheck: StateFlow<Boolean> = _isCheckingAppCheck.asStateFlow()
+
+    private val _appCheckStatusMessage = MutableStateFlow<String?>(null)
+    val appCheckStatusMessage: StateFlow<String?> = _appCheckStatusMessage.asStateFlow()
+
+    private var postUpdateJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -467,7 +480,9 @@ class StudioViewModel(
         }
         _activePost.value = updated
         if (updated.id.isNotBlank()) {
-            viewModelScope.launch {
+            postUpdateJob?.cancel()
+            postUpdateJob = viewModelScope.launch {
+                delay(600L)
                 firestoreRepo.updatePost(updated)
             }
         }
@@ -620,6 +635,30 @@ class StudioViewModel(
         viewModelScope.launch {
             settingsRepo.setGitHubToken(token)
             emitToast("تم حفظ GitHub Token محليًا بنجاح ✓")
+        }
+    }
+
+    fun verifyAppCheck() {
+        viewModelScope.launch {
+            _isCheckingAppCheck.value = true
+            _appCheckStatusMessage.value = null
+            try {
+                val res = forceRefreshAppCheckToken()
+                res.onSuccess {
+                    val provider = AppCheckRuntimeState.activeProviderLabel
+                    val msg = "App Check يعمل بنجاح ($provider) ✓"
+                    _appCheckStatusMessage.value = msg
+                    emitToast(msg)
+                }.onFailure { err ->
+                    val provider = AppCheckRuntimeState.activeProviderLabel
+                    val detail = err.localizedMessage?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
+                    val msg = "فشل تحديث App Check ($provider): $detail"
+                    _appCheckStatusMessage.value = msg
+                    emitToast(msg, isError = true)
+                }
+            } finally {
+                _isCheckingAppCheck.value = false
+            }
         }
     }
 

@@ -33,12 +33,15 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +51,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +73,7 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AiModelOption
 import com.example.data.model.PostArchiveEntity
+import com.example.firebase.AppCheckRuntimeState
 import com.example.firebase.signOutUser
 import com.example.services.NativeBridge
 import com.example.ui.StudioViewModel
@@ -92,7 +97,10 @@ fun ArchiveSettingsScreen(
     var selectedSection by remember { mutableIntStateOf(0) } // 0 = Archive, 1 = Settings
     val archivePosts by viewModel.archivePosts.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val isCheckingAppCheck by viewModel.isCheckingAppCheck.collectAsStateWithLifecycle()
+    val appCheckStatusMessage by viewModel.appCheckStatusMessage.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
+    var postToDelete by remember { mutableStateOf<PostArchiveEntity?>(null) }
 
     val filteredPosts = remember(archivePosts, searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -234,7 +242,7 @@ fun ArchiveSettingsScreen(
                         ArchivePostCard(
                             post = post,
                             onReopen = { viewModel.reopenPost(post) },
-                            onDelete = { viewModel.deleteArchivePost(post.id) }
+                            onDelete = { postToDelete = post }
                         )
                     }
                 }
@@ -258,7 +266,7 @@ fun ArchiveSettingsScreen(
                         )
                         if (!user?.email.isNullOrBlank()) {
                             Text(
-                                text = user?.email.orEmpty(),
+                                text = NativeBridge.ltrIsolate(user?.email.orEmpty()),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily
                                 ),
@@ -291,7 +299,7 @@ fun ArchiveSettingsScreen(
                     }
                 }
 
-                // Settings Section: Firebase AI Logic Status Banner
+                // Settings Section: Firebase AI Logic Status & Live App Check Diagnostics
                 item {
                     StudioCard(borderColor = EmeraldSuccess.copy(alpha = 0.45f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -317,10 +325,57 @@ fun ArchiveSettingsScreen(
                                     color = EmeraldSuccess
                                 )
                                 Text(
-                                    text = "يعمل Gemini مباشرة عبر Firebase App Check بدون الحاجة لإدخال أو حفظ أي Gemini API Key داخل التطبيق.",
+                                    text = "مزود التحقق: ${NativeBridge.ltrIsolate(AppCheckRuntimeState.activeProviderLabel)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily
+                                    ),
+                                    color = CyanSpark
+                                )
+                                Text(
+                                    text = "يعمل Gemini مباشرة عبر Firebase App Check بدون الحاجة لإدخال أي Gemini API Key.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+                        if (!appCheckStatusMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = appCheckStatusMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (appCheckStatusMessage.orEmpty().contains("✓")) {
+                                    EmeraldSuccess
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = viewModel::verifyAppCheck,
+                            enabled = !isCheckingAppCheck,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("verify_app_check_button"),
+                            border = BorderStroke(1.dp, CyanSpark.copy(alpha = 0.5f))
+                        ) {
+                            if (isCheckingAppCheck) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("جاري فحص وتحديث الرمز…")
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    tint = CyanSpark,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("فحص وتحديث App Check", color = CyanSpark)
                             }
                         }
                     }
@@ -459,6 +514,30 @@ fun ArchiveSettingsScreen(
             }
         }
     }
+
+    val pendingDelete = postToDelete
+    if (pendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { postToDelete = null },
+            title = { Text("حذف المنشور من الأرشيف؟") },
+            text = { Text("هل تريد بالتأكيد حذف هذا المنشور المحفوظ نهائيًا من حسابك؟") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteArchivePost(pendingDelete.id)
+                        postToDelete = null
+                    }
+                ) {
+                    Text("حذف", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { postToDelete = null }) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -538,7 +617,7 @@ private fun ArchivePostCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = dateText,
+                    text = NativeBridge.ltrIsolate(dateText),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFontFamily
                     ),
@@ -551,7 +630,7 @@ private fun ArchivePostCard(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Text(
-                        text = post.modelUsed,
+                        text = NativeBridge.ltrIsolate(post.modelUsed),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = JetBrainsMonoFontFamily
                         ),

@@ -8,6 +8,8 @@ import com.example.data.model.GitHubCommitSummary
 import com.example.data.model.GitHubRepoContext
 import com.example.data.model.ProjectEntity
 import com.example.data.model.SocialPlatform
+import com.example.firebase.AppCheckRuntimeState
+import com.example.firebase.forceRefreshAppCheckToken
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -108,6 +110,23 @@ class GeminiAiService {
         return false
     }
 
+    private fun isAppCheckFailure(e: Throwable): Boolean =
+        generateSequence(e) { it.cause }.any { err ->
+            val msg = err.message.orEmpty().lowercase()
+            "app check" in msg || "appcheck" in msg || "attestation" in msg
+        }
+
+    private fun appCheckErrorMessage(original: Throwable): IllegalStateException {
+        val detail = AppCheckRuntimeState.lastTokenError
+            ?.takeIf { it.isNotBlank() }
+            ?: original.localizedMessage.orEmpty()
+        val provider = AppCheckRuntimeState.activeProviderLabel
+        return IllegalStateException(
+            "تعذر التحقق من رمز App Check ($provider). تأكد من ضبط التاريخ/الوقت تلقائيًا واتصال الإنترنت أو اضغط (فحص وتحديث App Check) من الإعدادات.\nالتفاصيل: $detail",
+            original
+        )
+    }
+
     private suspend fun <T> runWithFallback(
         selectedModelId: String,
         modelFactory: (String) -> GenerativeModel,
@@ -116,13 +135,38 @@ class GeminiAiService {
         val primaryId = selectedModelId.ifBlank { AiModelOption.GEMINI_4_HYDROGEN.modelId }
         val fallbackId = AiModelOption.GEMINI_3_5_FLASH_LITE.modelId
 
-        val primary = modelFactory(primaryId)
+        suspend fun executeWithAppCheckRetry(modelId: String, timeoutMs: Long): T {
+            val model = modelFactory(modelId)
+            return try {
+                withTimeout(timeoutMs) { block(model, modelId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isAppCheckFailure(e)) throw e
+                Log.w(TAG, "App Check token rejected on $modelId; forcing token refresh and retrying once", e)
+                val refreshed = forceRefreshAppCheckToken()
+                if (refreshed.isFailure) {
+                    throw appCheckErrorMessage(e)
+                }
+                try {
+                    withTimeout(timeoutMs) { block(modelFactory(modelId), modelId) }
+                } catch (retryErr: CancellationException) {
+                    throw retryErr
+                } catch (retryErr: Exception) {
+                    if (isAppCheckFailure(retryErr)) {
+                        throw appCheckErrorMessage(retryErr)
+                    }
+                    throw retryErr
+                }
+            }
+        }
+
         if (primaryId == fallbackId) {
-            return withTimeout(FALLBACK_TIMEOUT_MS) { block(primary, primaryId) }
+            return executeWithAppCheckRetry(primaryId, FALLBACK_TIMEOUT_MS)
         }
 
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary, primaryId) }
+            return executeWithAppCheckRetry(primaryId, PRIMARY_TIMEOUT_MS)
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary model $primaryId timed out; falling back to $fallbackId", e)
@@ -135,8 +179,7 @@ class GeminiAiService {
             Log.w(TAG, "Primary model $primaryId hit transient failure; falling back to $fallbackId", e)
         }
 
-        val fallback = modelFactory(fallbackId)
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback, fallbackId) }
+        return executeWithAppCheckRetry(fallbackId, FALLBACK_TIMEOUT_MS)
     }
 
     suspend fun generatePlatformPosts(
