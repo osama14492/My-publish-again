@@ -461,13 +461,15 @@ fun PublishHubScreen(
                 }
             }
 
-            // Primary Action: Copy & Share Media
+            // Primary Action: Direct Share to Selected Platform App
             item {
+                val hasMedia = post.mediaUriString.isNotBlank()
+                val platformLabel = NativeBridge.ltrIsolate(selectedPlatform.labelEn)
                 GradientPrimaryButton(
-                    text = if (post.mediaUriString.isNotBlank()) {
-                        "نسخ النص ومشاركة الفيديو"
+                    text = if (hasMedia) {
+                        "نسخ النص ومشاركة إلى $platformLabel مباشرة"
                     } else {
-                        "نسخ النص ومشاركته"
+                        "نسخ ومشاركة إلى $platformLabel مباشرة"
                     },
                     icon = Icons.Rounded.Share,
                     onClick = {
@@ -476,14 +478,63 @@ fun PublishHubScreen(
                             text = currentShareText,
                             mediaUriString = post.mediaUriString,
                             mimeType = post.mediaMimeType,
-                            mediaName = post.mediaName
+                            mediaName = post.mediaName,
+                            targetPlatform = selectedPlatform,
+                            youtubeTitle = if (selectedPlatform == SocialPlatform.YOUTUBE) {
+                                post.youtubeTitle
+                            } else {
+                                null
+                            }
                         )
                     },
                     testTag = "copy_and_share_button"
                 )
             }
 
-            // Secondary Actions: Copy Only & Open Project Page
+            // Facebook Pages shortcut when Meta Business Suite is installed
+            if (selectedPlatform == SocialPlatform.FACEBOOK) {
+                item {
+                    val hasBusinessSuite = remember(context, post.mediaMimeType) {
+                        NativeBridge.isPackageShareSupported(
+                            context = context,
+                            packageName = NativeBridge.META_BUSINESS_SUITE_PACKAGE,
+                            mimeType = post.mediaMimeType
+                        )
+                    }
+                    if (hasBusinessSuite) {
+                        OutlinedButton(
+                            onClick = {
+                                NativeBridge.shareMedia(
+                                    context = context,
+                                    text = currentShareText,
+                                    mediaUriString = post.mediaUriString,
+                                    mimeType = post.mediaMimeType,
+                                    mediaName = post.mediaName,
+                                    targetPlatform = SocialPlatform.FACEBOOK,
+                                    preferredPackage = NativeBridge.META_BUSINESS_SUITE_PACKAGE
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("share_meta_business_suite_button"),
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, selectedPlatform.brandColor().copy(alpha = 0.6f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = null,
+                                tint = selectedPlatform.brandColor(),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("نشر مباشر على صفحة (Meta Business Suite)")
+                        }
+                    }
+                }
+            }
+
+            // Secondary Actions: Copy Only & Choose Another App
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -508,28 +559,76 @@ fun PublishHubScreen(
                     }
 
                     OutlinedButton(
-                        onClick = { NativeBridge.openUrl(context, platformUrl) },
-                        enabled = platformUrl.isNotBlank(),
+                        onClick = {
+                            NativeBridge.shareMedia(
+                                context = context,
+                                text = currentShareText,
+                                mediaUriString = post.mediaUriString,
+                                mimeType = post.mediaMimeType,
+                                mediaName = post.mediaName,
+                                forceChooser = true
+                            )
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .testTag("open_project_page_button"),
+                            .testTag("share_other_app_button"),
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color.White,
-                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            imageVector = Icons.Rounded.Share,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("فتح صفحة المشروع", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("تطبيق آخر", maxLines = 1)
                     }
                 }
+            }
+
+            // Open Linked Project Page
+            item {
+                OutlinedButton(
+                    onClick = { NativeBridge.openUrl(context, platformUrl) },
+                    enabled = platformUrl.isNotBlank(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_project_page_button"),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (platformUrl.isNotBlank()) {
+                            "فتح صفحة ${selectedPlatform.labelAr} للمشروع"
+                        } else {
+                            "أضف رابط ${selectedPlatform.labelAr} في المشاريع"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Helpful clarification on direct publishing
+            item {
+                Text(
+                    text = "ينسخ التطبيق النص ويفتح ${NativeBridge.ltrIsolate(selectedPlatform.labelEn)} مباشرةً مع إرفاق الوسائط — الصق النص واختر صفحتك للنشر.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
         }
     }

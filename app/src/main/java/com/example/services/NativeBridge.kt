@@ -13,6 +13,7 @@ import android.util.Log
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import com.example.data.model.MediaSelection
+import com.example.data.model.SocialPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -103,12 +104,53 @@ object NativeBridge {
         return hintMime?.takeIf { it.isNotBlank() && it != "application/octet-stream" } ?: "video/*"
     }
 
+    const val META_BUSINESS_SUITE_PACKAGE = "com.facebook.pages.app"
+
+    private fun packagesForPlatform(platform: SocialPlatform): List<String> = when (platform) {
+        SocialPlatform.FACEBOOK -> listOf(
+            "com.facebook.katana",
+            META_BUSINESS_SUITE_PACKAGE,
+            "com.facebook.lite"
+        )
+        SocialPlatform.INSTAGRAM -> listOf(
+            "com.instagram.android",
+            "com.instagram.lite"
+        )
+        SocialPlatform.TIKTOK -> listOf(
+            "com.zhiliaoapp.musically",
+            "com.ss.android.ugc.trill"
+        )
+        SocialPlatform.YOUTUBE -> listOf(
+            "com.google.android.youtube"
+        )
+    }
+
+    fun isPackageShareSupported(
+        context: Context,
+        packageName: String,
+        mimeType: String?
+    ): Boolean {
+        val probe = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType?.takeIf { isConcreteMimeType(it) } ?: "video/*"
+            setPackage(packageName)
+        }
+        return try {
+            context.packageManager.queryIntentActivities(probe, 0).isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun shareMedia(
         context: Context,
         text: String,
         mediaUriString: String?,
         mimeType: String?,
-        mediaName: String? = null
+        mediaName: String? = null,
+        targetPlatform: SocialPlatform? = null,
+        youtubeTitle: String? = null,
+        preferredPackage: String? = null,
+        forceChooser: Boolean = false
     ) {
         copyText(context, text, showToast = false)
 
@@ -120,7 +162,7 @@ object NativeBridge {
                 } catch (_: SecurityException) {
                     false
                 } catch (_: Exception) {
-                    // Some providers disallow openAssetFileDescriptor; proceed and let chooser attempt it.
+                    // Some providers disallow openAssetFileDescriptor; proceed and let target attempt it.
                     true
                 }
                 if (!canRead) {
@@ -133,31 +175,86 @@ object NativeBridge {
                 }
             }
 
-            Toast.makeText(
-                context,
-                "تم نسخ النص! جاري فتح المشاركة — الصق النص داخل التطبيق",
-                Toast.LENGTH_LONG
-            ).show()
+            val resolvedMime = if (mediaUri != null) {
+                resolveMimeType(context, mediaUri, mimeType, mediaName)
+            } else {
+                "text/plain"
+            }
+            val label = mediaName?.takeIf { it.isNotBlank() }
+                ?: if (resolvedMime.startsWith("image/")) "image.jpg" else "video.mp4"
 
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            fun buildBaseIntent(): Intent = Intent(Intent.ACTION_SEND).apply {
                 if (text.isNotBlank()) {
                     putExtra(Intent.EXTRA_TEXT, text)
                 }
+                if (!youtubeTitle.isNullOrBlank()) {
+                    putExtra(Intent.EXTRA_SUBJECT, youtubeTitle)
+                }
+                type = resolvedMime
                 if (mediaUri != null) {
-                    val resolvedMime = resolveMimeType(context, mediaUri, mimeType, mediaName)
-                    val label = mediaName?.takeIf { it.isNotBlank() }
-                        ?: if (resolvedMime.startsWith("image/")) "image.jpg" else "video.mp4"
-                    type = resolvedMime
                     putExtra(Intent.EXTRA_STREAM, mediaUri)
                     // Critical on Android 10–16 (especially Samsung IntentResolver) so the
-                    // share sheet previews the media properly and grants read permission to targets.
+                    // target app previews the media properly and receives read permission.
                     clipData = ClipData.newRawUri(label, mediaUri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                } else {
-                    type = "text/plain"
                 }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val chooser = Intent.createChooser(sendIntent, "مشاركة المنشور").apply {
+
+            if (!forceChooser && targetPlatform != null) {
+                val candidates = buildList {
+                    if (!preferredPackage.isNullOrBlank()) add(preferredPackage)
+                    addAll(packagesForPlatform(targetPlatform))
+                }.distinct()
+
+                for (pkg in candidates) {
+                    val directIntent = buildBaseIntent().apply { setPackage(pkg) }
+                    val matches = try {
+                        context.packageManager.queryIntentActivities(directIntent, 0)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (matches.isNotEmpty()) {
+                        if (mediaUri != null) {
+                            matches.forEach { info ->
+                                try {
+                                    context.grantUriPermission(
+                                        info.activityInfo.packageName,
+                                        mediaUri,
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    )
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                        val appLabel = if (pkg == META_BUSINESS_SUITE_PACKAGE) {
+                            "Meta Business Suite"
+                        } else {
+                            targetPlatform.labelEn
+                        }
+                        Toast.makeText(
+                            context,
+                            "تم نسخ النص! جاري فتح $appLabel مباشرة — الصق النص واختر صفحتك للنشر",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        context.startActivity(directIntent)
+                        return
+                    }
+                }
+                Toast.makeText(
+                    context,
+                    "تطبيق ${targetPlatform.labelAr} غير مثبّت أو لا يدعم هذا النوع — تم نسخ النص وفتح قائمة المشاركة",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "تم نسخ النص! جاري فتح المشاركة — الصق النص داخل التطبيق",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+
+            val chooser = Intent.createChooser(buildBaseIntent(), "مشاركة المنشور").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (mediaUri != null) {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
